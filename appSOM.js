@@ -216,33 +216,188 @@ function updateAlgorithmText() {
 }
 
 async function startCamera() {
-  if (state.cameraRunning) return;
+  if (state.cameraRunning) {
+    setStatus("Camera is already running.");
+    return;
+  }
+
+  if (!window.isSecureContext) {
+    setStatus(
+      "Camera blocked: this page must run on HTTPS. GitHub Pages is OK, but make sure the URL starts with https://"
+    );
+    return;
+  }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setStatus(
+      "Camera API unavailable. Try Safari/Chrome directly, not an embedded preview or in-app browser."
+    );
+    return;
+  }
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        width: { ideal: 640 },
-        height: { ideal: 480 },
-        facingMode: "user"
+    setStatus("Requesting camera permission...");
+
+    let stream = null;
+    let lastError = null;
+
+    const cameraAttempts = [
+      {
+        name: "Back camera with ideal size",
+        constraints: {
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 640 },
+            height: { ideal: 480 }
+          },
+          audio: false
+        }
       },
-      audio: false
-    });
+      {
+        name: "Front camera with ideal size",
+        constraints: {
+          video: {
+            facingMode: { ideal: "user" },
+            width: { ideal: 640 },
+            height: { ideal: 480 }
+          },
+          audio: false
+        }
+      },
+      {
+        name: "Back camera simple",
+        constraints: {
+          video: {
+            facingMode: "environment"
+          },
+          audio: false
+        }
+      },
+      {
+        name: "Front camera simple",
+        constraints: {
+          video: {
+            facingMode: "user"
+          },
+          audio: false
+        }
+      },
+      {
+        name: "Any available camera",
+        constraints: {
+          video: true,
+          audio: false
+        }
+      }
+    ];
+
+    for (const attempt of cameraAttempts) {
+      try {
+        setStatus(`Trying camera: ${attempt.name}...`);
+        stream = await navigator.mediaDevices.getUserMedia(attempt.constraints);
+        break;
+      } catch (error) {
+        lastError = error;
+        console.warn(`Camera attempt failed: ${attempt.name}`, error);
+      }
+    }
+
+    if (!stream) {
+      throw lastError || new Error("No camera stream returned.");
+    }
 
     state.stream = stream;
+
+    el.video.setAttribute("autoplay", "");
+    el.video.setAttribute("muted", "");
+    el.video.setAttribute("playsinline", "");
+
+    el.video.autoplay = true;
+    el.video.muted = true;
+    el.video.playsInline = true;
     el.video.srcObject = stream;
-    await el.video.play();
+
+    await new Promise((resolve, reject) => {
+      let resolved = false;
+
+      const finish = () => {
+        if (resolved) return;
+        resolved = true;
+        resolve();
+      };
+
+      el.video.onloadedmetadata = finish;
+      el.video.oncanplay = finish;
+
+      setTimeout(() => {
+        if (el.video.videoWidth > 0 && el.video.videoHeight > 0) {
+          finish();
+        } else {
+          reject(new Error("Video metadata did not load."));
+        }
+      }, 5000);
+    });
+
+    try {
+      await el.video.play();
+    } catch (playError) {
+      console.warn("video.play() warning:", playError);
+
+      if (!el.video.srcObject) {
+        throw playError;
+      }
+    }
 
     state.cameraRunning = true;
+    state.frameFrozen = false;
+    state.frozenFrameImageData = null;
+
     setStatus("Camera started.");
     updateRuntimeSummary();
 
-    const frame = getCurrentFrameImageData();
-    if (frame) {
-      el.originalCtx.putImageData(frame, 0, 0);
-    }
+    setTimeout(() => {
+      const frame = getCurrentFrameImageData();
+
+      if (frame) {
+        el.originalCtx.putImageData(frame, 0, 0);
+      }
+    }, 300);
   } catch (error) {
-    console.error(error);
-    setStatus("Could not access camera.");
+    console.error("Camera error:", error);
+
+    const errorName = error && error.name ? error.name : "UnknownError";
+    const errorMessage = error && error.message ? error.message : "";
+
+    const messages = {
+      NotAllowedError:
+        "Camera permission denied. Open browser site settings and allow camera for this GitHub Pages site.",
+      PermissionDeniedError:
+        "Camera permission denied. Open browser site settings and allow camera.",
+      NotFoundError:
+        "No camera found on this device.",
+      DevicesNotFoundError:
+        "No camera found on this device.",
+      NotReadableError:
+        "Camera is busy or unavailable. Close other apps using the camera, then reload.",
+      TrackStartError:
+        "Camera could not start. Another app may be using it.",
+      OverconstrainedError:
+        "Camera constraints failed. The app tried several fallback settings but none worked.",
+      ConstraintNotSatisfiedError:
+        "Camera constraints failed on this device.",
+      SecurityError:
+        "Camera blocked by browser security. Use the direct HTTPS GitHub Pages URL.",
+      AbortError:
+        "Camera start was interrupted. Reload the page and try again.",
+      TypeError:
+        "Camera API unavailable. Use HTTPS and open the page directly in Safari or Chrome."
+    };
+
+    const friendlyMessage =
+      messages[errorName] ||
+      `Could not access camera: ${errorName}${errorMessage ? " - " + errorMessage : ""}`;
+
+    setStatus(friendlyMessage);
   }
 }
 
