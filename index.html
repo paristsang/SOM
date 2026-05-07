@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live SOM / K-Means Vision Workbench</title>
+  <link rel="stylesheet" href="stylesSOM.css" />
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+
+  <script defer src="appSOM.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <h1>Live SOM / K-Means Vision Workbench</h1>
+      <p>
+        Real-time webcam segmentation with <strong>SOM</strong>, <strong>K-Means</strong>,
+        comparison mode, temporal smoothing, adaptive retraining, connected components,
+        region bounding boxes, snapshot gallery, save/load model JSON, and optional
+        object detection for <strong>people</strong>.
+      </p>
+    </div>
+
+    <div class="status-card">
+      <div><strong>Status:</strong> <span id="statusText">Idle</span></div>
+      <div><strong>Algorithm:</strong> <span id="algorithmText">SOM</span></div>
+      <div><strong>Model:</strong> <span id="modelStateText">Not trained</span></div>
+      <div><strong>Detector:</strong> <span id="detectorStateText">Not loaded</span></div>
+      <div><strong>FPS:</strong> <span id="fpsText">0</span></div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel">
+      <h2>Controls</h2>
+
+      <div class="controls-grid">
+        <div class="control-block">
+          <label for="algorithmSelect">Algorithm</label>
+          <select id="algorithmSelect">
+            <option value="som" selected>SOM</option>
+            <option value="kmeans">K-Means</option>
+            <option value="compare">Compare SOM vs K-Means</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="featureModeSelect">Feature mode</label>
+          <select id="featureModeSelect">
+            <option value="rgb">RGB</option>
+            <option value="rgbhsv" selected>RGB + HSV</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="somRowsInput">SOM rows</label>
+          <input id="somRowsInput" type="number" min="1" max="12" step="1" value="3" />
+        </div>
+
+        <div class="control-block">
+          <label for="somColsInput">SOM cols</label>
+          <input id="somColsInput" type="number" min="1" max="12" step="1" value="3" />
+        </div>
+
+        <div class="control-block">
+          <label for="kmeansKInput">K-Means clusters</label>
+          <input id="kmeansKInput" type="number" min="2" max="20" step="1" value="9" />
+        </div>
+
+        <div class="control-block">
+          <label for="iterationsInput">Training iterations</label>
+          <input id="iterationsInput" type="number" min="100" max="50000" step="100" value="3000" />
+        </div>
+
+        <div class="control-block">
+          <label for="learningRateInput">SOM learning rate</label>
+          <input id="learningRateInput" type="number" min="0.01" max="1" step="0.01" value="0.35" />
+        </div>
+
+        <div class="control-block">
+          <label for="radiusInput">SOM radius</label>
+          <input id="radiusInput" type="number" min="0.2" max="20" step="0.1" value="1.8" />
+        </div>
+
+        <div class="control-block">
+          <label for="trainFramesInput">Training frames</label>
+          <input id="trainFramesInput" type="number" min="5" max="120" step="1" value="30" />
+        </div>
+
+        <div class="control-block">
+          <label for="samplesPerFrameInput">Samples / frame</label>
+          <input id="samplesPerFrameInput" type="number" min="100" max="10000" step="100" value="1200" />
+        </div>
+
+        <div class="control-block">
+          <label for="overlayAlphaInput">Overlay alpha (%)</label>
+          <input id="overlayAlphaInput" type="number" min="0" max="100" step="1" value="72" />
+        </div>
+
+        <div class="control-block">
+          <label for="displayModeSelect">Display mode</label>
+          <select id="displayModeSelect">
+            <option value="overlay" selected>Overlay</option>
+            <option value="clusters">Cluster colors only</option>
+            <option value="prototypes">Prototype/centroid colors</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="smoothingSelect">Blur smoothing</label>
+          <select id="smoothingSelect">
+            <option value="off" selected>Off</option>
+            <option value="on">On</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="majorityFilterSelect">Majority filter</label>
+          <select id="majorityFilterSelect">
+            <option value="off" selected>Off</option>
+            <option value="on">On</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="temporalSmoothSelect">Temporal smoothing</label>
+          <select id="temporalSmoothSelect">
+            <option value="off">Off</option>
+            <option value="on" selected>On</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="temporalWeightInput">Temporal weight</label>
+          <input id="temporalWeightInput" type="number" min="0" max="1" step="0.05" value="0.35" />
+        </div>
+
+        <div class="control-block">
+          <label for="adaptiveRetrainSelect">Adaptive retraining</label>
+          <select id="adaptiveRetrainSelect">
+            <option value="off" selected>Off</option>
+            <option value="on">On</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="adaptiveRateInput">Adaptive every N frames</label>
+          <input id="adaptiveRateInput" type="number" min="1" max="300" step="1" value="18" />
+        </div>
+
+        <div class="control-block">
+          <label for="regionMinSizeInput">Min region size</label>
+          <input id="regionMinSizeInput" type="number" min="10" max="10000" step="10" value="600" />
+        </div>
+
+        <div class="control-block">
+          <label for="drawRegionBoxesSelect">Draw region boxes</label>
+          <select id="drawRegionBoxesSelect">
+            <option value="off" selected>Off</option>
+            <option value="on">On</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="objectDetectModeSelect">Object detection</label>
+          <select id="objectDetectModeSelect">
+            <option value="person" selected>People only</option>
+            <option value="off">Off</option>
+            <option value="all">All supported objects</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="objectScoreInput">Detection confidence</label>
+          <input id="objectScoreInput" type="number" min="0.1" max="1" step="0.05" value="0.6" />
+        </div>
+
+        <div class="control-block">
+          <label for="mirrorSelect">Mirror webcam</label>
+          <select id="mirrorSelect">
+            <option value="on" selected>On</option>
+            <option value="off">Off</option>
+          </select>
+        </div>
+
+        <div class="control-block">
+          <label for="snapshotEveryInput">Snapshot every N frames</label>
+          <input id="snapshotEveryInput" type="number" min="1" max="600" step="1" value="30" />
+        </div>
+      </div>
+
+      <div class="button-row">
+        <button id="startCameraBtn" class="primary" type="button">Start Camera</button>
+        <button id="stopCameraBtn" type="button">Stop Camera</button>
+        <button id="loadDetectorBtn" type="button">Load Detector</button>
+        <button id="trainBtn" class="primary" type="button">Train Models</button>
+        <button id="toggleSegmentationBtn" type="button">Start Live Segmentation</button>
+        <button id="freezeFrameBtn" type="button">Freeze Frame</button>
+        <button id="resumeFrameBtn" type="button">Resume Live</button>
+        <button id="saveModelBtn" type="button">Save Model JSON</button>
+        <button id="loadModelBtn" type="button">Load Model JSON</button>
+        <button id="startSequenceBtn" type="button">Start Snapshot Sequence</button>
+        <button id="stopSequenceBtn" type="button">Stop Snapshot Sequence</button>
+        <button id="clearGalleryBtn" type="button">Clear Gallery</button>
+      </div>
+
+      <input id="modelFileInput" type="file" accept="application/json,.json" hidden />
+
+      <div class="note-box">
+        <p><strong>How to use:</strong></p>
+        <ol>
+          <li>Start the camera.</li>
+          <li>Click <strong>Train Models</strong>.</li>
+          <li>Then click <strong>Start Live Segmentation</strong>.</li>
+          <li>Use <strong>Freeze Frame</strong> if you want a stable scene.</li>
+          <li>Enable people detection if you want person boxes on the original frame.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Workspace</h2>
+
+      <div class="workspace-grid">
+        <div class="canvas-panel">
+          <div class="canvas-title-row">
+            <h3>Webcam</h3>
+            <div class="pixel-info">Camera feed.</div>
+          </div>
+          <video id="video" autoplay playsinline muted></video>
+        </div>
+
+        <div class="canvas-panel">
+          <div class="canvas-title-row">
+            <h3>Original Frame</h3>
+            <div class="pixel-info">Working frame at 240×180.</div>
+          </div>
+          <div class="stacked-canvas">
+            <canvas id="originalCanvas" width="240" height="180"></canvas>
+            <canvas id="originalOverlayCanvas" width="240" height="180"></canvas>
+          </div>
+        </div>
+
+        <div class="canvas-panel">
+          <div class="canvas-title-row">
+            <h3>Segmented Frame</h3>
+            <div class="pixel-info" id="segmentationInfo">Segmented output.</div>
+          </div>
+          <div class="stacked-canvas">
+            <canvas id="segmentationCanvas" width="240" height="180"></canvas>
+            <canvas id="segmentationOverlayCanvas" width="240" height="180"></canvas>
+          </div>
+        </div>
+
+        <div class="canvas-panel">
+          <div class="canvas-title-row">
+            <h3>Compare View</h3>
+            <div class="pixel-info">Left: SOM, Right: K-Means.</div>
+          </div>
+          <canvas id="compareCanvas" width="480" height="180"></canvas>
+        </div>
+
+        <div class="canvas-panel">
+          <div class="canvas-title-row">
+            <h3>SOM Map</h3>
+            <div class="pixel-info">Neuron prototypes.</div>
+          </div>
+          <canvas id="somMapCanvas" width="520" height="280"></canvas>
+        </div>
+
+        <div class="canvas-panel">
+          <div class="canvas-title-row">
+            <h3>K-Means Centroids</h3>
+            <div class="pixel-info">Cluster centroids.</div>
+          </div>
+          <canvas id="kmeansCanvas" width="520" height="280"></canvas>
+        </div>
+
+        <div class="canvas-panel">
+          <div class="canvas-title-row">
+            <h3>U-Matrix</h3>
+            <div class="pixel-info">SOM neighborhood distances.</div>
+          </div>
+          <canvas id="uMatrixCanvas" width="520" height="280"></canvas>
+        </div>
+
+        <div class="canvas-panel">
+          <div class="canvas-title-row">
+            <h3>Training Curve</h3>
+            <div class="pixel-info">SOM quantization error.</div>
+          </div>
+          <canvas id="errorChartCanvas" width="520" height="280"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Summaries</h2>
+      <div class="summary-grid">
+        <div class="summary-card">
+          <h3>Runtime</h3>
+          <div id="runtimeSummary"></div>
+        </div>
+        <div class="summary-card">
+          <h3>Model</h3>
+          <div id="modelSummary"></div>
+        </div>
+        <div class="summary-card">
+          <h3>Objects / People</h3>
+          <div id="detectionSummary"></div>
+        </div>
+        <div class="summary-card">
+          <h3>Regions</h3>
+          <div id="regionSummary"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Region Statistics</h2>
+      <div class="table-card">
+        <div id="regionTable"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Model Prototypes</h2>
+      <div class="table-card">
+        <div id="prototypeTable"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Snapshot Sequence Gallery</h2>
+      <div class="gallery-toolbar">
+        <span id="galleryInfo">No snapshots captured yet.</span>
+      </div>
+      <div id="snapshotGallery" class="snapshot-gallery"></div>
+    </section>
+  </main>
+</body>
+</html>
